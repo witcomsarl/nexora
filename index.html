@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NEXORA</title>
+<meta name="description" content="NEXORA : le tableau de bord web de vos mesures réseau NEXOR.">
+<style>
+:root{--bg:#070B14;--line:#1E2840;--text:#F2F5FA;--muted:#8E9BB3;--gold:#D4AF37;--cyan:#22C7E8;--bad:#E5534B}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "Segoe UI",system-ui,Roboto,sans-serif}
+main{max-width:880px;margin:0 auto;padding:28px 20px 56px}
+h1{margin:0;font-size:2.1rem;font-weight:800;letter-spacing:-.02em;color:var(--gold)}
+h2{margin:36px 0 10px;font-size:1.1rem;font-weight:600}
+p{margin:0}
+[hidden]{display:none!important}
+.lead{color:var(--muted);margin:10px 0 28px;max-width:46ch}
+label{display:block;margin:0 0 6px;font-weight:600}
+input{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;background:#0D1424;color:var(--text);font:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+form{max-width:420px;display:grid;gap:12px;margin-bottom:14px}
+button{padding:13px 16px;border:0;border-radius:10px;background:var(--gold);color:#0B0F1A;font:inherit;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--cyan);border:1px solid var(--line)}
+button:disabled{opacity:.6;cursor:wait}
+#lmsg,#dmsg{min-height:1.5em;color:var(--cyan);margin-top:8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.who{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.9rem}
+.who button{padding:8px 12px}
+.chart{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 0}
+.chart svg{display:block;width:100%;height:auto}
+.empty{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);margin:22px 0 0;padding:0}
+.stats div{padding:10px 0;border-bottom:1px solid var(--line)}
+.stats dt{color:var(--muted);font-size:.85rem}
+.stats dd{margin:0;font-size:1.7rem;font-weight:700}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.9rem}
+th,td{padding:9px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:0}
+.s-good{color:#3FB27F;font-weight:700}.s-mid{color:var(--cyan);font-weight:700}.s-bad{color:var(--bad);font-weight:700}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.foot{margin-top:44px;color:var(--muted);font-size:.85rem;max-width:60ch}
+@media (min-width:700px){.stats{grid-template-columns:repeat(4,1fr);column-gap:24px}}
+</style>
+</head>
+<body>
+<main>
+<section id="login">
+  <h1>NEXORA</h1>
+  <p class="lead">Vos mesures NEXOR, en clair. Connectez-vous avec le même e-mail que dans l'application : un code vous est envoyé, sans mot de passe.</p>
+  <form id="f1">
+    <div><label for="em">Adresse e-mail</label><input id="em" type="email" autocomplete="email" required></div>
+    <button id="b1">Envoyer le code</button>
+  </form>
+  <form id="f2" hidden>
+    <div><label for="cd">Code reçu par e-mail</label><input id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></div>
+    <button id="b2">Valider le code</button>
+    <button type="button" id="back" class="ghost">Changer d'adresse</button>
+  </form>
+  <p id="lmsg" role="status"></p>
+</section>
+
+<section id="dash" hidden>
+  <div class="top">
+    <h1>NEXORA</h1>
+    <div class="who"><span id="who"></span><button id="out" class="ghost">Se déconnecter</button></div>
+  </div>
+  <h2>Fiabilité dans le temps</h2>
+  <div id="chart" class="chart"></div>
+  <dl class="stats" id="stats"></dl>
+  <h2>Dernières mesures</h2>
+  <div class="scroll"><table id="tbl"></table></div>
+  <div class="actions">
+    <button id="csv">Exporter en CSV</button>
+    <button id="del" class="ghost">Supprimer toutes mes mesures</button>
+  </div>
+  <p id="dmsg" role="status"></p>
+  <p class="foot">Version 0 : lecture de vos mesures envoyées depuis l'application. Les formules, les limites et le paiement viendront ensuite.</p>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Adresse et clé PUBLIQUE (publishable). Ne jamais mettre de clé secrète dans ce fichier.
+const SB_URL = "https://yyypxetnphvsajeevsja.supabase.co";
+const SB_KEY = "sb_publishable_BKjA0V-hA1WaloGJJ6c_vQ_9XaMPMPA";
+const sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n, d = 1) => n == null ? "--" : Number(n).toLocaleString("fr-FR", { maximumFractionDigits: d });
+const when = s => new Date(s).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+const GOOD = "#3FB27F", CYAN = "#22C7E8", BAD = "#E5534B";
+const tone = s => s >= 75 ? GOOD : s >= 50 ? CYAN : BAD;
+const cls = s => s == null ? "" : s >= 75 ? "s-good" : s >= 50 ? "s-mid" : "s-bad";
+const avg = a => { const v = a.filter(x => x != null); return v.length ? v.reduce((p, c) => p + Number(c), 0) / v.length : null; };
+
+let rows = [], user = null, askDel = false, email = "";
+
+function show(loggedIn) { $("login").hidden = loggedIn; $("dash").hidden = !loggedIn; }
+
+function chart(r) {
+  const pts = r.filter(x => x.score != null).slice(0, 100).reverse();
+  if (pts.length < 2) return '<p class="empty">Faites au moins deux tests avec l\'envoi activé dans l\'application pour voir la courbe.</p>';
+  const W = 600, H = 200, P = 30;
+  const x = i => P + i * (W - 2 * P) / (pts.length - 1);
+  const y = v => H - P - (v / 100) * (H - 2 * P);
+  const guides = [50, 75].map(v => `<line x1="${P}" x2="${W - P}" y1="${y(v)}" y2="${y(v)}" stroke="#25304a" stroke-dasharray="4 4"/><text x="2" y="${y(v) + 4}" fill="#8E9BB3" font-size="11">${v}</text>`).join("");
+  const path = pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.score).toFixed(1)).join(" ");
+  const dots = pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.score).toFixed(1)}" r="4.5" fill="${tone(p.score)}"><title>${esc(when(p.measured_at))} : ${p.score} %</title></circle>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution de la fiabilité des dernières mesures">${guides}<path d="${path}" fill="none" stroke="#D4AF37" stroke-width="2"/>${dots}</svg>`;
+}
+
+function render() {
+  $("who").textContent = user ? user.email : "";
+  $("chart").innerHTML = chart(rows);
+  const items = [
+    ["Mesures", rows.length],
+    ["Fiabilité moyenne", avg(rows.map(r => r.score)) == null ? "--" : num(avg(rows.map(r => r.score)), 0) + " %"],
+    ["Débit descendant", avg(rows.map(r => r.down_mbps)) == null ? "--" : num(avg(rows.map(r => r.down_mbps))) + " Mbps"],
+    ["Latence moyenne", avg(rows.map(r => r.latency_ms)) == null ? "--" : num(avg(rows.map(r => r.latency_ms)), 0) + " ms"]
+  ];
+  $("stats").innerHTML = items.map(i => `<div><dt>${esc(i[0])}</dt><dd>${esc(i[1])}</dd></div>`).join("");
+  const head = "<tr><th>Date</th><th>Réseau</th><th>Opérateur</th><th>Fiabilité</th><th>Descendant</th><th>Montant</th><th>Latence</th><th>Gigue</th></tr>";
+  const body = rows.slice(0, 50).map(r => `<tr><td>${esc(when(r.measured_at))}</td><td>${esc((r.conn_type || "") + " " + (r.network || ""))}</td><td>${esc(r.operator || "--")}</td><td class="${cls(r.score)}">${r.score == null ? "--" : r.score + " %"}</td><td>${num(r.down_mbps)} Mbps</td><td>${num(r.up_mbps)} Mbps</td><td>${num(r.latency_ms, 0)} ms</td><td>${num(r.jitter_ms, 0)} ms</td></tr>`).join("");
+  $("tbl").innerHTML = rows.length ? head + body : "<tr><td>Aucune mesure pour l'instant. Dans NEXOR, ouvrez Réglages, activez « Envoyer mes mesures » puis faites un test.</td></tr>";
+  $("del").textContent = askDel ? "Confirmer : tout supprimer" : "Supprimer toutes mes mesures";
+}
+
+async function load() {
+  const { data, error } = await sb.from("measurements").select("*").order("measured_at", { ascending: false }).limit(500);
+  if (error) { $("dmsg").textContent = "Lecture impossible pour le moment. Actualisez la page ou reconnectez-vous."; return; }
+  rows = data || [];
+  render();
+}
+
+async function enter(session) {
+  user = session ? session.user : null;
+  if (!user) { show(false); return; }
+  show(true);
+  await load();
+}
+
+$("f1").addEventListener("submit", async e => {
+  e.preventDefault();
+  email = $("em").value.trim().toLowerCase();
+  $("b1").disabled = true; $("lmsg").textContent = "Envoi en cours...";
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  $("b1").disabled = false;
+  if (error) { $("lmsg").textContent = "Envoi impossible : vérifiez l'adresse et réessayez dans quelques minutes."; return; }
+  $("f1").hidden = true; $("f2").hidden = false; $("cd").focus();
+  $("lmsg").textContent = "Un code vous a été envoyé. Regardez aussi les courriers indésirables.";
+});
+
+$("f2").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("b2").disabled = true; $("lmsg").textContent = "Connexion en cours...";
+  const { data, error } = await sb.auth.verifyOtp({ email, token: $("cd").value.trim(), type: "email" });
+  $("b2").disabled = false;
+  if (error) { $("lmsg").textContent = "Code non valide ou expiré. Redemandez un code."; return; }
+  $("lmsg").textContent = ""; $("cd").value = "";
+  await enter(data.session);
+});
+
+$("back").addEventListener("click", () => { $("f2").hidden = true; $("f1").hidden = false; $("lmsg").textContent = ""; });
+$("out").addEventListener("click", async () => { await sb.auth.signOut(); rows = []; user = null; show(false); $("f1").hidden = false; $("f2").hidden = true; });
+
+$("csv").addEventListener("click", () => {
+  if (!rows.length) { $("dmsg").textContent = "Aucune mesure à exporter."; return; }
+  const cols = ["measured_at", "conn_type", "network", "operator", "bars", "down_mbps", "up_mbps", "latency_ms", "jitter_ms", "fail_pct", "score", "mode", "lat_rounded", "lon_rounded"];
+  const cell = v => v == null ? "" : '"' + String(v).replace(/"/g, '""') + '"';
+  const csv = [cols.join(",")].concat(rows.map(r => cols.map(c => cell(r[c])).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "nexora-mesures.csv";
+  a.click();
+  $("dmsg").textContent = "Fichier exporté.";
+});
+
+$("del").addEventListener("click", async () => {
+  if (!askDel) { askDel = true; render(); return; }
+  askDel = false;
+  const { error } = await sb.from("measurements").delete().eq("user_id", user.id);
+  $("dmsg").textContent = error ? "Suppression impossible pour le moment. Réessayez plus tard." : "Vos mesures ont été supprimées.";
+  await load();
+});
+
+sb.auth.getSession().then(({ data }) => enter(data.session));
+</script>
+</body>
+</html>
